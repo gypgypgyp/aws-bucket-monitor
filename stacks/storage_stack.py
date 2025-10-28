@@ -19,7 +19,8 @@ class StorageStack(Stack):
             self, "DynamicBucket",
             bucket_name=f"test-bucket-{stack_name}",
             versioned=False,
-            removal_policy=RemovalPolicy.DESTROY
+            removal_policy=RemovalPolicy.DESTROY,
+            auto_delete_objects=True  # Automatically delete objects when destroying the bucket
         )
 
         self.table = dynamodb.Table(
