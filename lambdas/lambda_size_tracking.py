@@ -10,38 +10,59 @@ IAM PolicyName: S3DynamoDBAccessPolicy
 import boto3
 import time
 import os
+import json
+from datetime import datetime, timezone
 
 s3 = boto3.client("s3")
 dynamodb = boto3.resource("dynamodb")
+cloudwatch = boto3.client("cloudwatch")
 TABLE_NAME = os.environ["TABLE_NAME"]
+METRIC_NAMESPACE = os.environ.get("METRIC_NAMESPACE", "Assignment4App")
+TOTAL_SIZE_METRIC_NAME = os.environ.get("TOTAL_SIZE_METRIC_NAME", "BucketTotalSize")
 table = dynamodb.Table(TABLE_NAME)
-# TABLE_NAME = "S3-object-size-history"
-# table = dynamodb.Table(TABLE_NAME)
 
 def lambda_handler(event, context):
-    # The bucket name can be retrieved from the event
-    bucket_name = event['Records'][0]['s3']['bucket']['name']
+    # Loop through SQS messages
+    for record in event['Records']:
+        body = json.loads(record['body'])            # SQS wrapper
+        sns_msg = json.loads(body['Message'])        # SNS message
+        s3_event = sns_msg['Records'][0]             # S3 event
 
-    # 1️⃣ List all objects in the bucket
-    response = s3.list_objects_v2(Bucket=bucket_name)
-    total_size = 0
-    total_objects = 0
+        bucket_name = s3_event['s3']['bucket']['name']
+        key = s3_event['s3']['object']['key']
+        # size = s3_event['s3']['object'].get('size')
 
-    if "Contents" in response:
-        for obj in response["Contents"]:
-            total_size += obj["Size"]
-            total_objects += 1
+        # 1️⃣ List objects → compute total size
+        response = s3.list_objects_v2(Bucket=bucket_name)
+        total_size = sum(obj["Size"] for obj in response.get("Contents", []))
+        total_objects = len(response.get("Contents", []))
 
-    # 2️⃣ Prepare the record
-    item = {
-        "bucket_name": bucket_name,
-        "timestamp": int(time.time()),
-        "total_size": total_size,
-        "object_count": total_objects
-    }
 
-    # 3️⃣ Write to DynamoDB
-    table.put_item(Item=item)
+        # 2️⃣ Prepare the record
+        item = {
+            "bucket_name": bucket_name,
+            "timestamp": int(time.time()),
+            "total_size": total_size,
+            "object_count": total_objects
+        }
 
-    print(f"✅ Recorded size info: {item}")
+        # 3️⃣ Write to DynamoDB
+        table.put_item(Item=item)
+
+        # Emit a high-resolution metric for CloudWatch alarm triggering
+        try:
+            cloudwatch.put_metric_data(
+                Namespace=METRIC_NAMESPACE,
+                MetricData=[{
+                    "MetricName": TOTAL_SIZE_METRIC_NAME,
+                    "Timestamp": datetime.now(timezone.utc),
+                    "Value": total_size,
+                    "Unit": "Bytes",
+                    "StorageResolution": 1
+                }]
+            )
+        except Exception as metric_exc:
+            print(f"Failed to publish metric: {metric_exc}")
+
+        print("Recorded:", item)
     return {"status": "success", "data": item}

@@ -34,7 +34,7 @@ def lambda_handler(event, context):
     # 1️⃣ Query (NOT scan)
     response = table.query(
         KeyConditionExpression=boto3.dynamodb.conditions.Key('bucket_name').eq(BUCKET_NAME) &
-                               boto3.dynamodb.conditions.Key('timestamp').between(now - 20, now)
+                               boto3.dynamodb.conditions.Key('timestamp').between(now - 120, now)
     )
     items = response.get("Items", [])
 
@@ -43,15 +43,8 @@ def lambda_handler(event, context):
 
     # 2️⃣ Extract X, Y for plotting
     timestamps = [int(x['timestamp']) for x in items]
-    sizes = [int(x['total_size']) for x in items]
-
-    # 3️⃣ Get maximum size ever
-    # all_data = table.query(
-    #     KeyConditionExpression=boto3.dynamodb.conditions.Key('bucket_name').eq(BUCKET_NAME),
-    #     Limit=1000,  # small optimization
-    #     ScanIndexForward=True
-    # )
-    # max_size = max(int(x['total_size']) for x in all_data['Items'])
+    # sizes = [int(x['total_size']) for x in items]
+    sizes = [int(x['total_size']) for x in items if int(x['total_size']) < 1000]
 
     # 3Get maximum size ever (via GSI, no scan)
     max_query = table.query(
@@ -72,7 +65,7 @@ def lambda_handler(event, context):
     sizes = [int(x['total_size']) for x in items]
 
     # ✅ Draw line with visible endpoints
-    plt.plot(timestamps, sizes, '-o', linewidth=2, markersize=6, label='Last 10 sec size')
+    plt.plot(timestamps, sizes, '-o', linewidth=2, markersize=6, label='size track')
     plt.axhline(y=max_size, color='r', linestyle='--', label='Max ever size')
 
     for x, y in zip(timestamps, sizes):
@@ -87,9 +80,9 @@ def lambda_handler(event, context):
     plt.title(f"Bucket Size Change: {BUCKET_NAME}")
     plt.legend()
 
-    plt.ylim(0, 50)
+    plt.ylim(0, 100)
 
-    fifteen_sec_ago = now - 20
+    fifteen_sec_ago = now - 200
     plt.xlim(fifteen_sec_ago, now)
 
 

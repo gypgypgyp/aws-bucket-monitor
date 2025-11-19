@@ -1,7 +1,8 @@
 """
 lambda_driver.py
 ----------------
-Simulates S3 object operations and triggers the plotting API.
+Simulates S3 object operations that should trip the size alarm/cleaner,
+then triggers the plotting API.
 """
 
 import boto3
@@ -32,27 +33,19 @@ def lambda_handler(event, context):
         s3.put_object(Bucket=BUCKET_NAME, Key=key, Body=content)
         print(f"Uploaded {key} ({len(content)} bytes)")
 
-    def delete_object(key):
-        s3.delete_object(Bucket=BUCKET_NAME, Key=key)
-        print(f"Deleted {key}")
+    # Step 1: create assignment1.txt (19 bytes)
+    upload_object("assignment1.txt", "Empty Assignment 1 ")
+    time.sleep(5)  # allow metric/log pipeline to process
 
-    # 1️⃣ Create object
-    upload_object("assignment1.txt", "Empty Assignment 1")
-    time.sleep(3)
+    # Step 2: create assignment2.txt (28 bytes) -> alarm should fire and Cleaner deletes it
+    upload_object("assignment2.txt", "Empty Assignment 2222222222 ")
+    time.sleep(30)  # allow alarm + cleaner to run
 
-    # 2️⃣ Update object
-    upload_object("assignment1.txt", "Empty Assignment 2222222222")
-    time.sleep(3)
+    # Step 3: create assignment3.txt (2 bytes) -> alarm should fire and Cleaner deletes largest (assignment1.txt)
+    upload_object("assignment3.txt", "33")
+    time.sleep(30)  # allow alarm + cleaner to run
 
-    # 3️⃣ Delete object
-    delete_object("assignment1.txt")
-    time.sleep(3)
-
-    # 4️⃣ Create another object
-    upload_object("assignment2.txt", "33")
-    time.sleep(3)
-
-    # 5️⃣ Call plotting API
+    # Step 4: Call plotting API
     plot_endpoint = f"{PLOT_API_URL}/plot" if PLOT_API_URL else None
     if plot_endpoint:
         response = requests.get(plot_endpoint)
